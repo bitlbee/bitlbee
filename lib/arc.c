@@ -56,6 +56,17 @@
    many bytes we'll request before we'll really use them for encryption. */
 #define ARC_CYCLES 1024
 
+/* Clear memory through a volatile pointer so that the compiler cannot remove
+   the stores as dead (CWE-14), unlike a plain memset() of a local buffer. */
+static void arc_wipe(void *v, size_t n)
+{
+	volatile unsigned char *p = v;
+
+	while (n--) {
+		*p++ = 0;
+	}
+}
+
 struct arc_state *arc_keymaker(unsigned char *key, int kl, int cycles)
 {
 	struct arc_state *st;
@@ -80,7 +91,7 @@ struct arc_state *arc_keymaker(unsigned char *key, int kl, int cycles)
 		st->S[j] = tmp;
 	}
 
-	memset(S2, 0, 256);
+	arc_wipe(S2, sizeof(S2));
 	i = j = 0;
 
 	for (i = 0; i < cycles; i++) {
