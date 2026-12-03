@@ -525,6 +525,31 @@ int main()
 }
 '
 
+EXPLICIT_BZERO_TESTCODE='
+#define _GNU_SOURCE
+#include <string.h>
+
+int main()
+{
+	char buf[16];
+	explicit_bzero(buf, sizeof(buf));
+	return 0;
+}
+'
+
+detect_explicit_bzero()
+{
+	TMPFILE=$(mktemp /tmp/bitlbee-configure.XXXXXX)
+	ret=1
+	echo "$EXPLICIT_BZERO_TESTCODE" | $CC -o "$TMPFILE" -x c - >/dev/null 2>/dev/null
+	if [ "$?" = "0" ]; then
+		ret=0
+	fi
+
+	rm -f "$TMPFILE"
+	return $ret
+}
+
 detect_resolv_dynamic()
 {
 	case "$arch" in
@@ -698,6 +723,10 @@ if detect_resolv_dynamic || detect_resolv_static; then
 	fi
 else
 	echo 'Insufficient resolv routines. Jabber server must be set explicitly'
+fi
+
+if detect_explicit_bzero; then
+	echo '#define HAVE_EXPLICIT_BZERO' >> config.h
 fi
 
 if detect_backtrace; then
