@@ -44,6 +44,7 @@
 #include <gmodule.h>
 #include <stdlib.h>
 #include <string.h>
+#include "config.h"
 #include "misc.h"
 #include "arc.h"
 
@@ -55,6 +56,23 @@
    to shuffle S[] just a bit more before you start to use it. This defines how
    many bytes we'll request before we'll really use them for encryption. */
 #define ARC_CYCLES 1024
+
+/* Clear password-derived material before it goes out of scope or is freed.
+   A plain memset() right before that point is a dead store that the compiler
+   may remove (CWE-14), so use explicit_bzero() where configure found it and
+   otherwise clear through a volatile pointer. */
+static void arc_wipe(void *v, size_t n)
+{
+#ifdef HAVE_EXPLICIT_BZERO
+	explicit_bzero(v, n);
+#else
+	volatile unsigned char *p = v;
+
+	while (n--) {
+		*p++ = 0;
+	}
+#endif
+}
 
 struct arc_state *arc_keymaker(unsigned char *key, int kl, int cycles)
 {
@@ -80,7 +98,7 @@ struct arc_state *arc_keymaker(unsigned char *key, int kl, int cycles)
 		st->S[j] = tmp;
 	}
 
-	memset(S2, 0, 256);
+	arc_wipe(S2, sizeof(S2));
 	i = j = 0;
 
 	for (i = 0; i < cycles; i++) {
@@ -176,14 +194,19 @@ int arc_encode(char *clear, int clear_len, unsigned char **crypt, char *password
 
 	/* Generate the initial S[] from the IVed key. */
 	st = arc_keymaker(key, key_len, ARC_CYCLES);
+	arc_wipe(key, key_len);
 	g_free(key);
 
 	for (i = 0; i < clear_len; i++) {
 		crypt[0][i + ARC_IV_LEN] = clear[i] ^ arc_getbyte(st);
 	}
 
+	arc_wipe(st, sizeof(*st));
 	g_free(st);
-	g_free(padded);
+	if (padded) {
+		arc_wipe(padded, padded_len);
+		g_free(padded);
+	}
 
 	return clear_len + ARC_IV_LEN;
 }
@@ -212,6 +235,7 @@ int arc_decode(unsigned char *crypt, int crypt_len, char **clear, const char *pa
 
 	/* Generate the initial S[] from the IVed key. */
 	st = arc_keymaker(key, key_len, ARC_CYCLES);
+	arc_wipe(key, key_len);
 	g_free(key);
 
 	for (i = 0; i < clear_len; i++) {
@@ -219,6 +243,7 @@ int arc_decode(unsigned char *crypt, int crypt_len, char **clear, const char *pa
 	}
 	clear[0][i] = 0; /* Nice to have for plaintexts. */
 
+	arc_wipe(st, sizeof(*st));
 	g_free(st);
 
 	return clear_len;
